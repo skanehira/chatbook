@@ -27,6 +27,7 @@
     "vite.config.ts",
     "drizzle.config.ts",
     "vitest.workers.config.ts",
+    "dev",
     "cloudflare.config.ts",
     ".cloudflare/types/index.d.ts"
   ]
