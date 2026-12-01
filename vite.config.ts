@@ -21,12 +21,35 @@ const LOCAL_AGENT_RELAY = "dev/localAgent";
 // dev server reads and show up on the shelf while reading.
 const e2eStatePath = process.env.E2E_PERSIST_PATH;
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
+  server: {
+    allowedHosts: true,
+  },
+  preview: {
+    allowedHosts: [],
+  },
   plugins: [
     react(),
     tailwindcss(),
     !process.env.VITEST &&
-      cloudflare(e2eStatePath ? { persistState: { path: e2eStatePath } } : undefined),
+      cloudflare({
+        persistState: e2eStatePath ? { path: e2eStatePath } : undefined,
+        // The dev server is plain HTTP, so the login cookie has to drop `Secure`
+        // there. A JSON binding keeps the boolean the auth route checks for.
+        config:
+          command === "serve" && !isPreview
+            ? (loaded) => ({
+                ...loaded,
+                worker: {
+                  ...loaded.worker,
+                  env: {
+                    ...loaded.worker.env,
+                    DEV_ALLOW_HTTP_SESSION: { type: "json", value: true },
+                  },
+                },
+              })
+            : undefined,
+      }),
     !process.env.VITEST && !e2eStatePath && localAgentRelay(),
   ],
   fmt: {
@@ -94,4 +117,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

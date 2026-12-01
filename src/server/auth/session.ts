@@ -84,21 +84,18 @@ export async function verifySession(token: string, secret: string, now: number):
   return Number.isFinite(deadline) && now <= deadline;
 }
 
-/**
- * `Secure` even though it costs the plain-HTTP LAN address: this is deployed on
- * the open internet, and a session cookie that travels in the clear is a
- * password that travels in the clear. Reading on a phone goes through the
- * deployed HTTPS URL; `localhost` counts as secure, so local development and
- * the end-to-end tests are unaffected.
- */
-export function sessionCookie(token: string): string {
-  const maxAgeSeconds = Math.floor(SESSION_MAX_AGE_MS / 1000);
-  return `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+function serializeSessionCookie(token: string, maxAgeSeconds: number, secure: boolean): string {
+  const secureAttribute = secure ? "; Secure" : "";
+  return `${SESSION_COOKIE}=${token}; HttpOnly${secureAttribute}; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+export function sessionCookie(token: string, secure = true): string {
+  return serializeSessionCookie(token, Math.floor(SESSION_MAX_AGE_MS / 1000), secure);
 }
 
 /** The same cookie, told to go now, so logging out does not wait for the expiry. */
-export function clearedSessionCookie(): string {
-  return `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+export function clearedSessionCookie(secure = true): string {
+  return serializeSessionCookie("", 0, secure);
 }
 
 /**

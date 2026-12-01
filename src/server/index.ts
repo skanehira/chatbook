@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import type { ErrorCode } from "../shared/schemas/error";
-import { authRoute, requireSession } from "./routes/auth";
+import { authRoute, requireSession, type AuthBindings } from "./routes/auth";
 import { configRoute } from "./routes/config";
 import { healthRoute } from "./routes/health";
 import { pdfRoute } from "./routes/pdf";
 
 type Env = {
-  Bindings: {
+  Bindings: AuthBindings & {
     DB: D1Database;
     PDF_BUCKET: R2Bucket;
     LLM_API_KEY: string;
@@ -14,9 +14,6 @@ type Env = {
     LLM_BASE_URL?: string;
     LLM_MODEL?: string;
     LLM_WEB_SEARCH_SUPPORTED?: string;
-    AUTH_USERNAME: string;
-    AUTH_PASSWORD: string;
-    AUTH_SESSION_SECRET: string;
   };
 };
 

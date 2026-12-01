@@ -10,13 +10,14 @@ import {
   verifySession,
 } from "../auth/session";
 
-type Env = {
-  Bindings: {
-    AUTH_USERNAME: string;
-    AUTH_PASSWORD: string;
-    AUTH_SESSION_SECRET: string;
-  };
+export type AuthBindings = {
+  AUTH_USERNAME: string;
+  AUTH_PASSWORD: string;
+  AUTH_SESSION_SECRET: string;
+  DEV_ALLOW_HTTP_SESSION?: boolean;
 };
+
+type Env = { Bindings: AuthBindings };
 
 /**
  * Compare without letting the time taken say how much of it matched. The same
@@ -40,6 +41,10 @@ function equalsInConstantTime(a: string, b: string): boolean {
  */
 function credentialsConfigured(env: Env["Bindings"]): boolean {
   return Boolean(env.AUTH_USERNAME && env.AUTH_PASSWORD && env.AUTH_SESSION_SECRET);
+}
+
+function secureSessionCookie(url: string, env: AuthBindings): boolean {
+  return env.DEV_ALLOW_HTTP_SESSION !== true || new URL(url).protocol !== "http:";
 }
 
 export const authRoute = new Hono<Env>()
@@ -75,11 +80,11 @@ export const authRoute = new Hono<Env>()
     }
 
     const token = await issueSession(c.env.AUTH_SESSION_SECRET, Date.now());
-    c.header("Set-Cookie", sessionCookie(token));
+    c.header("Set-Cookie", sessionCookie(token, secureSessionCookie(c.req.url, c.env)));
     return c.json({ signedIn: true } as const);
   })
   .post("/auth/logout", (c) => {
-    c.header("Set-Cookie", clearedSessionCookie());
+    c.header("Set-Cookie", clearedSessionCookie(secureSessionCookie(c.req.url, c.env)));
     return c.json({ signedIn: false } as const);
   })
   /**
