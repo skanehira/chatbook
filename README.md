@@ -166,7 +166,9 @@ pnpm exec vp dev                 # http://localhost:5173
 
 `.dev.vars` は**必ず用意してください**。`AUTH_*` が無いと API はすべて 401 になり、画面も
 E2E も動きません。`LLM_API_KEY` はダミー値なので、PDF を読む・ハイライトを付けるところまでは
-そのまま動きますが、**AI の回答を生成するには実キーが要ります**。
+そのまま動きますが、**AI の回答を生成するには実キーが要ります**。ログイン済みの Claude Code か
+Codex があれば、キーの代わりにそちらに答えさせることもできます（[`docs/LLM_PROVIDERS.md`](docs/LLM_PROVIDERS.md)
+の「ローカルでは Claude / Codex に答えさせる」）。
 
 **`.dev.vars` の行は消さないでください。** `cloudflare.config.ts` が 7 つとも secret として
 宣言しているので、`AUTH_*` が無いとログインできず、`LLM_*` の行が無いと起動時に
@@ -182,7 +184,7 @@ E2E も動きません。`LLM_API_KEY` はダミー値なので、PDF を読む�
 ## テスト
 
 ```bash
-pnpm test              # フロント単体（jsdom）
+pnpm test              # 単体（jsdom と、ローカルの中継を見る node）
 pnpm run test:worker   # Worker 単体（@cloudflare/vitest-plugin）
 pnpm run test:e2e      # E2E（Playwright。サーバーは自動起動するので vp dev は不要）
 pnpm exec vp check     # フォーマット + lint + 型チェック（--fix で自動修正）

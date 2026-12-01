@@ -19,7 +19,7 @@ Cloudflare アカウントのサブドメインで決まる）で、API はロ�
 vp dev                    # SPA + Worker を同時起動 (http://localhost:5173)
 pnpm run db:migrate:local # D1 マイグレーション適用（初回 / migrations 追加時のみ、自動適用はしない）
 
-pnpm test                 # フロント単体 (jsdom)
+pnpm test                 # 単体 (jsdom と、ローカルの中継を見る node)
 pnpm run test:worker      # Worker 単体 (@cloudflare/vitest-plugin)
 pnpm run test:e2e         # E2E (Playwright)。サーバーは自動起動するので vp dev は不要
 
@@ -56,7 +56,8 @@ cp .dev.vars.example .dev.vars
 `cf workers types` を回し、`vp dev` / `vp build` も同じファイルを作り直す）。
 現在の E2E は LLM へ
 問い合わせないので、実キーが要るのは手で回答の生成を確かめるときだけ。そのときはメインクローンの
-`.dev.vars` からコピーする。**チャット送信を E2E に足すなら実キーが要る**——ダミー値では認証が
+`.dev.vars` からコピーするか、ログイン済みの Claude Code / Codex に答えさせる（下記「ローカルの中継で
+Claude / Codex に答えさせる」）。**チャット送信を E2E に足すなら実キーが要る**——ダミー値では認証が
 通らず、トークンが 1 つも届かないまま 60 秒のタイムアウトまで粘って落ちる。
 
 **`AUTH_*` が無いと API は全部 401 になる**ので、`.dev.vars` を用意しないと E2E も画面も
@@ -785,6 +786,34 @@ fullText の `\f` 区切りで、D1 の `page_count` は見ない。
 全文を載せていた頃は 200 ページ級で最初のトークンまで 10 秒前後かかった。抜粋でも最初の
 トークンまで数秒待つことはあるので、ストリーミングが壊れているのと区別すること
 （`read()` が複数回に分かれるかで判別できる）。
+
+#### ローカルの中継で Claude / Codex に答えさせる
+
+**`vp dev` のときだけ、ログイン済みの Claude Code / Codex を OpenAI 互換のプロバイダとして見せる中継を立てられる**（`dev/localAgent/`）。使い方は `docs/LLM_PROVIDERS.md` の「ローカルでは Claude / Codex に答えさせる」が正。Worker 側は何も変えておらず、`llmService.ts` は中継をふつうのプロバイダとして呼ぶ。中継を Worker の外（Node）に置くのは、両 SDK が CLI をサブプロセスで起動し、workerd ではそれができないため。
+
+| 何を                                           | どこに                                                    |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| `vp dev` への組み込みと `.dev.vars` の読み取り | `dev/localAgent/vitePlugin.ts`（`vite.config.ts` が読む） |
+| `LLM_BASE_URL` のどの形を中継とみなすか        | `relayTarget.ts`                                          |
+| OpenAI 互換の 2 つのエンドポイント             | `relay.ts`（受け取る形は `agentRequest.ts`）              |
+| SDK の出力の読み替え                           | `claudeAnswerer.ts` / `codexAnswerer.ts`                  |
+| Codex の専用ホームと機能の無効化               | `codexHome.ts`                                            |
+
+外してはいけない点:
+
+- **エージェントが答える前に失敗したら 400 で返す。5xx にしない**。OpenAI SDK は 408 / 409 / 429 / 5xx を再試行するので、そのたびにエージェントがもう一度走る
+- **途中で失敗したら接続を切る**（書いた分が送り出されるのを待ってから `destroy`）。`llmService.ts` は正常に終わったストリームを完成した回答として保存する。待たずに切るとヘッダより先に切れて、OpenAI SDK が接続の失敗として再試行する
+- **Codex は最後の `agent_message` だけを回答にする**。Codex は回答の前に「〜を確認します」を別のメッセージで書く。delta は来ないので、回答は `turn.completed` で一度に送る
+- **Claude はテキストのブロックの切れ目に空行を挟む**。Claude は検索の前にも文を書き、それは別のブロックで届く。挟まないと、前置きと検索後の文が 1 文に繋がる
+- **Codex の system prompt は `--config` ではなく入力（stdin）に入れる**。SDK は config を CLI の引数で渡すので、本の抜粋が収まらない
+- **Codex の `features.code_mode_host` は切らない**。Web 検索がこれを通る
+- **無効にする MCP サーバは、同じ上書きを付けた `codex mcp list --json` が `enabled` と返したものだけ**。プラグインが持ち込む名前を `mcp_servers.<名前>.enabled=false` にすると、設定の読み込みが `invalid transport` で落ちる
+- **動いている中継は `globalThis` に 1 つだけ持ち、新しい中継を立てる前に止める**。Vite は再起動のとき新しいサーバを作ってから古いサーバを閉じるので、古いサーバの close に任せると、新しい中継が listen する時点でポートがまだ埋まっている
+- **`127.0.0.1` だけを中継の対象にする**。中継はそこでしか listen せず、`localhost` は `::1` に先に解決されうる
+- E2E（`E2E_PERSIST_PATH` があるとき）では立てない
+- **中継が立たなくても `vp dev` は止めない**。ポートが埋まっているときも、Codex の準備に失敗したときも、警告を出して中継なしで起動する
+
+テストは vitest の `node` project で `dev/localAgent/*.test.ts` を走らせる（下記「テスト」）。**中継の契約は、本物の `streamChatCompletion` / `streamResponseWithWebSearch` を中継に当てて確かめる**（`relay.test.ts`）。SDK の部分は偽の SDK を渡して読み替えを確かめる。`vitePlugin.ts` と `codexHome.ts` には自動テストが無いので、触ったら手で見る。`.dev.vars` を中継に向けて `vp dev` し、本の会話を Web 検索のオンとオフで 1 問ずつ送る。
 
 ### 状態管理とルーティング
 
@@ -1544,13 +1573,14 @@ DOM 非依存の純粋関数として実装。`gg` や `C-c t` の2ストロー�
 
 ## テスト
 
-ランナーが3つあり、それぞれ守備範囲が違う:
+ランナーが4つあり、それぞれ守備範囲が違う:
 
-| ランナー              | 設定                       | 対象                                                                                |
-| --------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
-| vitest (jsdom)        | `vite.config.ts`           | `src/**` の `*.test.ts(x)`（`src/front/**` と、workerd を要さない `src/server/**`） |
-| vitest (workers pool) | `vitest.workers.config.ts` | `test/worker/**` の API（`SELF.fetch` / D1 / R2 を使うもの）                        |
-| Playwright            | `e2e/playwright.config.ts` | ブラウザ実操作                                                                      |
+| ランナー              | 設定                                | 対象                                                                                     |
+| --------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| vitest (jsdom)        | `vite.config.ts` の `jsdom` project | `src/**` の `*.test.ts(x)`（`src/front/**` と、workerd を要さない `src/server/**`）      |
+| vitest (node)         | `vite.config.ts` の `node` project  | `dev/localAgent/*.test.ts`（ローカルの中継。OpenAI SDK は jsdom を検出すると起動しない） |
+| vitest (workers pool) | `vitest.workers.config.ts`          | `test/worker/**` の API（`SELF.fetch` / D1 / R2 を使うもの）                             |
+| Playwright            | `e2e/playwright.config.ts`          | ブラウザ実操作                                                                           |
 
 jsdom テストと Workers pool テストは同一プロセスで共存できないため設定が分かれている
 （`vite.config.ts` は `process.env.VITEST` のとき `cloudflare()` を無効化する）。
@@ -1562,7 +1592,7 @@ jsdom テストと Workers pool テストは同一プロセスで共存できな
 どのハンドラにも当たらずに落ちる（`test/worker/chat.test.ts` の `LLM_BASE` 定数がそれ）。
 
 **jsdom 側は `include` を書かず `exclude` だけで拾っている**（`node_modules` / `dist` /
-`test/worker/**` / `e2e/**` / `.claude/**` を除外）。そのため実装とコロケーションした
+`test/worker/**` / `e2e/**` / `dev/localAgent/**` / `.claude/**` を除外）。そのため実装とコロケーションした
 `src/server/services/*.test.ts` も自動的に jsdom で走る。バインディングを触らない純粋な
 サーバロジック（`chatService` の引用パース、`llmService` の SSE パースを注入 fetch で
 叩くもの）はこちらで書き、workerd の実物が要るものだけ `test/worker/**` に置く。
@@ -1629,7 +1659,8 @@ Claude Code はエージェント用の worktree を `.claude/worktrees/` に作
   `Failed to resolve import "cloudflare:test"` で落ちる
 
 `vite.config.ts` の `AGENT_WORKTREES` を `fmt.ignorePatterns` / `lint.ignorePatterns` /
-`test.exclude` の 3 箇所に渡している。**各 worktree の中で実行する `vp check` は自分の
+`jsdom` project の `exclude` の 3 箇所に渡している（`node` project は `dev/localAgent/` を
+`include` で名指すので拾わない）。**各 worktree の中で実行する `vp check` は自分の
 チェックアウトしか見ない**ので影響を受けず、CI もクリーンな checkout なので元から無関係。
 
 ### E2E の前提

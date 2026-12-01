@@ -10,6 +10,9 @@ LLM_API_KEY=dummy
 # deepseek-v4-flash) になるので、DeepSeek を使うなら空でよい。
 # OpenAI 互換の API ならここを埋めるだけで切り替わる (例:
 # https://api.openai.com/v1 と gpt-5.2)。
+# ログイン済みの Claude Code / Codex に答えさせることもできる (例:
+# http://127.0.0.1:8790/claude と sonnet。docs/LLM_PROVIDERS.md の
+# 「ローカルでは Claude / Codex に答えさせる」)。
 # キーの行を消すと起動時に Missing required secrets の警告が出るので、
 # 使わないときも行ごと残して値だけ空にすること。
 LLM_BASE_URL=
