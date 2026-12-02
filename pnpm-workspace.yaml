@@ -13,6 +13,8 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - "@cloudflare/workers-types@5.20260711.1"
   - "undici@7.29.0"
+  - "@cloudflare/vitest-plugin@1.10.2"
+  - miniflare@5.20261129.0-beta
 
 overrides:
   # GHSA-67mh-4wv8-2f99: drizzle-kit -> @esbuild-kit/esm-loader (deprecated) -> @esbuild-kit/core-utils -> esbuild@0.18.20 (vulnerable)
