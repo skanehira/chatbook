@@ -234,7 +234,7 @@ pdf.js は workerd 上で動かない（native canvas を要求して落ちる�
   あることを見張る
 - **`GET /pdf/:pdfId/file` はブラウザに持たせる**。本は自身のバイト列のハッシュで保存
   されるので、ある id が指す中身は変わらない。`Cache-Control: private, max-age=31536000,
-immutable` と R2 の `httpEtag` を返し、`If-None-Match` は `onlyIf` で R2 に渡して 304 に
+  immutable` と R2 の `httpEtag` を返し、`If-None-Match` は `onlyIf` で R2 に渡して 304 に
   する。**ヘッダをこちらで突き合わせてはいけない**——オブジェクトの取得自体は起きてしまう。
   `private` なのはセッションの内側にあるため（共有キャッシュに載ると次に尋ねた人へ本が渡る）
 - **PDF バイナリの取得は本（`GET /pdf/:pdfId`）を待たない**。id は読者がたどったアドレスに
@@ -1391,7 +1391,7 @@ SWR の使い方で押さえるところ:
   デバウンスを短くして偽タイマーで進める）/
   `ShelfPage({ loadBooks, deleteBook, extract, createUploadRequest })`（どちらも
   `extract` と `createUploadRequest` の 2 つが `useOpenPdfBook(extract, onProgress,
-createRequest)` へ渡る。**`onProgress` は props ではない**——`ShelfPage` が自分で組み立てる
+  createRequest)` へ渡る。**`onProgress` は props ではない**——`ShelfPage` が自分で組み立てる
   クロージャで、割合が 1 に達したら `storing` へ切り替える写像を持つのはそこ 1 箇所。
   **アップロードだけは `fetch` ではなく XHR なので、`vi.stubGlobal("fetch", ...)` では
   止められない**——`src/test/fakeUpload.ts` の `fakeUpload()` が作った `request` を返す関数を

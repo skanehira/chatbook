@@ -22,8 +22,8 @@ overrides:
   vite: "catalog:"
   vitest: "catalog:"
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@0.2.4
-  vitest: 4.1.11
+  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
+  vitest: 5.1.0
   vite-plus: 1.5.1
 peerDependencyRules:
   allowAny:
