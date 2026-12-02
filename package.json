@@ -26,7 +26,7 @@
     "@hono/zod-validator": "^0.9.0",
     "drizzle-orm": "^0.45.2",
     "highlight.js": "^11.11.1",
-    "hono": "^4.13.7",
+    "hono": "^4.13.16",
     "jotai": "^2.15.0",
     "mermaid": "^11.16.1",
     "neverthrow": "^8.2.0",
@@ -36,12 +36,12 @@
     "react-dom": "^19.2.6",
     "react-markdown": "^10.1.0",
     "react-resizable-panels": "^3.0.6",
-    "react-router": "^8.3.0",
+    "react-router": "^8.5.1",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "swr": "^2.4.2",
     "ulid": "^3.0.2",
-    "zod": "^4.4.3"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.48.0",
