@@ -72,7 +72,7 @@ pnpm exec cf d1 create --name chatbook-db
 pnpm exec cf r2 buckets create --name chatbook-pdfs
 ```
 
-`d1 create` が出力した D1 の ID を次の 3 か所に書きます。**初期値は作者の環境の ID なので、
+`d1 create` が出力した D1 の ID を次の 4 か所に書きます。**初期値は作者の環境の ID なので、
 必ず自分の値へ置き換えてください**（D1 の ID はアカウントの API トークンが無ければ使えないため
 秘密ではありませんが、そのままでは自分のデータベースに繋がりません）。Worker 名やバケット名を
 変えたい場合は `cloudflare.config.ts` を編集してください。
@@ -80,6 +80,7 @@ pnpm exec cf r2 buckets create --name chatbook-pdfs
 - `cloudflare.config.ts` の `DB` の `id`
 - `package.json` の `db:migrate:local`
 - `e2e/playwright.config.ts` の `webServer.command`
+- `.github/workflows/deploy.yml` の `Apply D1 migrations`
 
 ```bash
 # 3. マイグレーションをリモートの D1 に当てる

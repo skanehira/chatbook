@@ -155,8 +155,34 @@ atom に常駐させているわけではない。
 pnpm run deploy   # vp build してから cf deploy --prebuilt
 ```
 
+**main への push では `.github/workflows/deploy.yml` が同じことをする**（build →
+リモートのマイグレーション適用 → deploy）。手で叩くのは、それ以外のリモート操作
+（`cf workers secrets update` など）か、workflow が落ちたときだけ。
+
+リモートに触る cf のコマンドは Cloudflare の API トークンが要る。トークンは
+1Password の個人アカウント（`my.1password.com`）の `Personal` vault にある項目
+**`chatbook-deploy`** が正で、Deploy workflow はリポジトリの secrets から同じトークンを読む
+（`CI` workflow はトークンを使わない）:
+
+| フィールド   | 入れ先（環境変数・secrets 名） | 取り出し方                                                                      |
+| ------------ | ------------------------------ | ------------------------------------------------------------------------------- |
+| `credential` | `CLOUDFLARE_API_TOKEN`         | `op read --account my.1password.com 'op://Personal/chatbook-deploy/credential'` |
+| `account_id` | `CLOUDFLARE_ACCOUNT_ID`        | `op read --account my.1password.com 'op://Personal/chatbook-deploy/account_id'` |
+
+```bash
+export CLOUDFLARE_API_TOKEN="$(op read --account my.1password.com 'op://Personal/chatbook-deploy/credential')"
+export CLOUDFLARE_ACCOUNT_ID="$(op read --account my.1password.com 'op://Personal/chatbook-deploy/account_id')"
+```
+
+**`--account` は省かない**。`op` には仕事用のアカウントも sign in してあり、そちらが現在の
+アカウントだと `Personal` vault が見つからずに失敗する。**値は標準出力に出さない**——確かめるのは
+長さ（`${#CLOUDFLARE_API_TOKEN}`）か、
+`https://api.cloudflare.com/client/v4/user/tokens/verify` が `active` を返すかだけにする。
+secrets を入れ直すときは `gh secret set CLOUDFLARE_API_TOKEN` に標準入力で渡す。
+
 `cloudflare.config.ts` の `bindings.d1({ id })`（と `package.json` の `db:migrate:local`、
-`e2e/playwright.config.ts` の `webServer.command`）には作者の環境の D1
+`e2e/playwright.config.ts` の `webServer.command`、`.github/workflows/deploy.yml` の
+`Apply D1 migrations`）には作者の環境の D1
 （`chatbook-db`。R2 は `chatbook-pdfs`）の実 ID が入っている。**fork したら README の
 「デプロイ」の手順で自分の値に置き換える**（D1 の ID はアカウントの API トークンが無ければ
 使えないので秘密ではないが、そのままでは他人のデータベースを指す）。
