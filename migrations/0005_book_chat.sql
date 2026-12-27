@@ -1,8 +1,8 @@
 -- Let a conversation hang off the book itself rather than only off a highlight:
 -- selection_id becomes nullable, and pdf_id says which book every message
 -- belongs to. SQLite cannot drop a NOT NULL, so the table is rebuilt; the
--- migration runner runs a file as one transaction (wrangler's executeSql
--- against a remote database, a batch locally and under test), so no reader
+-- migration runner runs a file as one transaction (against a remote
+-- database, a batch locally and under test), so no reader
 -- ever sees it half way through.
 --
 -- PRAGMA foreign_keys=off would do nothing here — it is a no-op inside a
@@ -13,7 +13,7 @@
 --
 -- Unlike the column additions before it, this migration is not harmless to the
 -- code already deployed: an older Worker writes no pdf_id and would fall foul
--- of NOT NULL. The window is this migration to the next `wrangler deploy`, and
+-- of NOT NULL. The window is this migration to the next deploy, and
 -- the only cost inside it is an answer that cannot be saved.
 PRAGMA defer_foreign_keys = true;
 

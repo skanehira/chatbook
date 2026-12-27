@@ -4,7 +4,7 @@
     "target": "es2023",
     "lib": ["ES2023"],
     "module": "esnext",
-    "types": ["@cloudflare/workers-types", "@types/node"],
+    "types": ["@types/node"],
     "skipLibCheck": true,
 
     /* Bundler mode */
@@ -23,5 +23,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/server", "src/shared"]
+  "include": ["src/server", "src/shared", ".cloudflare/types/index.d.ts"]
 }

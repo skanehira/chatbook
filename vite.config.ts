@@ -2,6 +2,7 @@ import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { localAgentRelay } from "./dev/localAgent/vitePlugin";
 
 // Claude Code keeps its agent worktrees under `.claude/worktrees/`, which are
 // whole checkouts of this repo. Without this, `vp check` and `pnpm test` in the
@@ -9,18 +10,47 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 // or collect their Playwright and workers-pool specs into the jsdom run.
 const AGENT_WORKTREES = ".claude/**";
 
+// The local agent relay runs on Node, outside the app. Its tests drive the
+// OpenAI SDK, which refuses to start where it sees a browser (jsdom), so they
+// get a Node environment of their own.
+const LOCAL_AGENT_RELAY = "dev/localAgent";
+
 // Playwright starts the dev server with this set (see e2e/playwright.config.ts)
 // so the E2E run gets a D1 and an R2 of its own, wiped before every run. Left
-// on the default `.wrangler/state`, its uploads would pile up in the store the
+// on the default `.cloudflare/state`, its uploads would pile up in the store the
 // dev server reads and show up on the shelf while reading.
 const e2eStatePath = process.env.E2E_PERSIST_PATH;
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
+  server: {
+    allowedHosts: true,
+  },
+  preview: {
+    allowedHosts: [],
+  },
   plugins: [
     react(),
     tailwindcss(),
     !process.env.VITEST &&
-      cloudflare(e2eStatePath ? { persistState: { path: e2eStatePath } } : undefined),
+      cloudflare({
+        persistState: e2eStatePath ? { path: e2eStatePath } : undefined,
+        // The dev server is plain HTTP, so the login cookie has to drop `Secure`
+        // there. A JSON binding keeps the boolean the auth route checks for.
+        config:
+          command === "serve" && !isPreview
+            ? (loaded) => ({
+                ...loaded,
+                worker: {
+                  ...loaded.worker,
+                  env: {
+                    ...loaded.worker.env,
+                    DEV_ALLOW_HTTP_SESSION: { type: "json", value: true },
+                  },
+                },
+              })
+            : undefined,
+      }),
+    !process.env.VITEST && !e2eStatePath && localAgentRelay(),
   ],
   fmt: {
     ignorePatterns: [AGENT_WORKTREES],
@@ -58,10 +88,33 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/setup.ts"],
-    // e2e/ holds Playwright specs, which must not be collected by vitest
-    exclude: ["**/node_modules/**", "**/dist/**", "test/worker/**", "e2e/**", AGENT_WORKTREES],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "jsdom",
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+          // e2e/ holds Playwright specs, which must not be collected by vitest
+          exclude: [
+            "**/node_modules/**",
+            "**/dist/**",
+            "test/worker/**",
+            "e2e/**",
+            `${LOCAL_AGENT_RELAY}/**`,
+            AGENT_WORKTREES,
+          ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: [`${LOCAL_AGENT_RELAY}/*.test.ts`],
+        },
+      },
+    ],
   },
-});
+}));

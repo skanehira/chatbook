@@ -9,11 +9,11 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const pathHash = createHash("sha256").update(projectRoot).digest().readUInt16BE(0);
 const port = Number(process.env.E2E_PORT ?? 5175 + (pathHash % 500));
 
-// D1 と R2 の置き場所。dev サーバーの既定 (`.wrangler/state`) と分けることで、
+// D1 と R2 の置き場所。dev サーバーの既定 (`.cloudflare/state`) と分けることで、
 // テストがアップロードした本が読書中の本棚に現れなくなる。実行のたびに消すので
-// 前回の残骸に依存したテストは書けない。wrangler の `--persist-to` も
+// 前回の残骸に依存したテストは書けない。cf の `--persist-to` も
 // @cloudflare/vite-plugin の `persistState` も、渡したパスの下に `v3` を作る。
-const statePath = ".wrangler/e2e-state";
+const statePath = ".cloudflare/e2e-state";
 
 export default defineConfig({
   testDir: "./",
@@ -67,7 +67,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      `rm -rf ${statePath} && wrangler d1 migrations apply chatbook-db --local --persist-to ${statePath}` +
+      `rm -rf ${statePath} && cf d1 migrations apply 95640ec2-d069-40c4-94a5-63fc625e1c8f --local --persist-to ${statePath}` +
       ` && vp dev --port ${port} --strictPort`,
     port,
     timeout: 120000,

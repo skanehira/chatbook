@@ -416,7 +416,7 @@ describe("resolveLlmConfig", () => {
   });
 
   it("treats an empty setting as one nobody wrote, rather than as an empty endpoint", () => {
-    // `wrangler secret put` and a `.dev.vars` line left blank both arrive as
+    // `cf workers secrets update` and a `.dev.vars` line left blank both arrive as
     // "", and an empty baseURL would send every request to this Worker itself.
     expect(
       resolveLlmConfig({ LLM_API_KEY: "a-key", LLM_BASE_URL: "", LLM_MODEL: "" }),

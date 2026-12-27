@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.worker.json",
   "compilerOptions": {
     "moduleResolution": "bundler",
-    "types": ["@cloudflare/vitest-plugin/types", "@cloudflare/workers-types"]
+    "types": ["@cloudflare/vitest-plugin/types"]
   },
-  "include": ["./**/*.ts", "../../worker-configuration.d.ts"]
+  "include": ["./**/*.ts", "../../.cloudflare/types/index.d.ts"]
 }

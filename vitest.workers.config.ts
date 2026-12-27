@@ -9,7 +9,7 @@ export default defineConfig({
       const migrations = await readD1Migrations(migrationsPath);
 
       return {
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
@@ -22,6 +22,9 @@ export default defineConfig({
             // not answer instead of quietly passing on the built-in default.
             LLM_BASE_URL: "https://llm.test",
             LLM_MODEL: "test-model",
+            // Declared here because CI has no `.dev.vars`, and
+            // `cloudflare.config.ts` makes every secret required.
+            LLM_WEB_SEARCH_SUPPORTED: "true",
             // The guard refuses everything when these are missing, so without
             // them every test here would be checking the same 401.
             AUTH_USERNAME: "test-user",

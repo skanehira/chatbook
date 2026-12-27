@@ -40,8 +40,8 @@ Cloudflare Workers 上で動くセルフホスト型のアプリで、**利用�
   形になります。キーが無くても PDF を読む・ハイライトを付けるところまでは動きます。
   既定の接続先は DeepSeek ですが、OpenAI 互換の API なら環境変数だけで差し替えられます
   （下記「接続先とモデルを差し替える」）
-- **スマホからは公開 URL を使ってください。** セッション Cookie に `Secure` を付けているため、
-  LAN の `http://192.168.x.x:5173` ではブラウザが Cookie を保存せずログインできません
+- **公開環境には HTTPS の URL でアクセスしてください。** ブラウザはセッション Cookie を
+  HTTPS で送信します。`vp dev` で動かす開発環境には、LAN から HTTP でログインできます
 - **端末を失くしたときの取り消し手段は `AUTH_SESSION_SECRET` の入れ替えだけです。**
   セッションはサーバに記録を持たないので個別には失効させられず、入れ替えると自分の端末も
   含めて全部ログアウトになります
@@ -59,22 +59,28 @@ Cloudflare Workers 上で動くセルフホスト型のアプリで、**利用�
 
 ## デプロイ
 
-初回は**順番が重要**です。
+初回は**順番が重要**です。`cloudflare.config.ts` は 7 つの秘密を `bindings.secret()` で
+宣言しており、**デプロイにはすべての secret が Worker に必要**です。Worker がまだ無い
+初回だけは secret を事前に入れられないので、`--secrets-file` で同時に渡します。
 
 ```bash
 # 1. Cloudflare にログイン
-pnpm exec wrangler login
+pnpm exec cf auth login
 
 # 2. D1 と R2 を作る
-pnpm exec wrangler d1 create chatbook-db
-pnpm exec wrangler r2 bucket create chatbook-pdfs
+pnpm exec cf d1 create --name chatbook-db
+pnpm exec cf r2 buckets create --name chatbook-pdfs
 ```
 
-`d1 create` が出力した `database_id` を `wrangler.jsonc` の `d1_databases[0].database_id`
-に書きます。**初期値は作者の環境の ID なので、必ず自分の値へ置き換えてください**
-（D1 の ID はアカウントの API トークンが無ければ使えないため秘密ではありませんが、
-そのままでは自分のデータベースに繋がりません）。Worker 名やバケット名を変えたい場合も
-`wrangler.jsonc` を編集してください。
+`d1 create` が出力した D1 の ID を次の 4 か所に書きます。**初期値は作者の環境の ID なので、
+必ず自分の値へ置き換えてください**（D1 の ID はアカウントの API トークンが無ければ使えないため
+秘密ではありませんが、そのままでは自分のデータベースに繋がりません）。Worker 名やバケット名を
+変えたい場合は `cloudflare.config.ts` を編集してください。
+
+- `cloudflare.config.ts` の `DB` の `id`
+- `package.json` の `db:migrate:local`
+- `e2e/playwright.config.ts` の `webServer.command`
+- `.github/workflows/deploy.yml` の `Apply D1 migrations`
 
 ```bash
 # 3. マイグレーションをリモートの D1 に当てる
@@ -82,25 +88,47 @@ pnpm exec wrangler r2 bucket create chatbook-pdfs
 #    列の追加は旧コードに無害なので、先に当てるのが常に安全——ただし 0005_book_chat.sql
 #    (chat_messages の作り直し) だけは旧コードが書けなくなる。当ててからデプロイまでの
 #    数十秒、その間に届いた回答が 1 件保存できなくなるだけで、データは失われない
-#    vp build を飛ばすと d1 migrations apply が古い dist/chatbook/wrangler.json を読む
+pnpm exec cf d1 migrations apply <D1 の ID>
+
+# 4. 秘密を書いた一時ファイルを用意して、最初のデプロイで渡す
+#    （例: /tmp/chatbook-secrets.json。リポジトリに置かないこと）
+cat > /tmp/chatbook-secrets.json <<'JSON'
+{
+  "LLM_API_KEY": "sk-...",
+  "LLM_BASE_URL": "https://api.deepseek.com",
+  "LLM_MODEL": "deepseek-v4-flash",
+  "LLM_WEB_SEARCH_SUPPORTED": "true",
+  "AUTH_USERNAME": "あなたのユーザー名",
+  "AUTH_PASSWORD": "長いパスワード",
+  "AUTH_SESSION_SECRET": "ランダムな長い値"
+}
+JSON
 pnpm exec vp build
-pnpm exec wrangler d1 migrations apply chatbook-db --remote
+pnpm exec cf deploy --prebuilt --secrets-file /tmp/chatbook-secrets.json
+rm /tmp/chatbook-secrets.json
 
-# 4. デプロイ
+# 5. 2 回目以降は秘密のファイルは要らない（Worker の secret を引き継ぐ）
 pnpm run deploy
-
-# 5. 秘密を入れる（Worker がまだ無いと対話プロンプトが出るので、デプロイの後）
-#    secret put は既存 Worker に新しいバージョンを自動で配るので再デプロイは不要
-pnpm exec wrangler secret put LLM_API_KEY   # DeepSeek 以外に向けるなら下記「接続先とモデルを差し替える」も見る
-pnpm exec wrangler secret put AUTH_USERNAME
-pnpm exec wrangler secret put AUTH_PASSWORD
-pnpm exec wrangler secret put AUTH_SESSION_SECRET
 ```
 
-`AUTH_USERNAME` / `AUTH_PASSWORD` がログインに使う ID とパスワード、
-`AUTH_SESSION_SECRET` はセッション Cookie の署名鍵です（ランダムな長い値にしてください）。
+`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED` は DeepSeek の既定値を入れて
+あります（DeepSeek 以外に向けるときは値を差し替えます。下記「接続先とモデルを差し替える」）。
+
+**既存の Worker を wrangler から移行する場合**、この 3 つはこれまで secret ではなかったので
+Worker にありません。`cloudflare.config.ts` は 7 つとも必須として宣言するため、
+**デプロイの前に** 3 つを入れてください（DeepSeek のままなら既定値、別のプロバイダなら
+その値）。入れずにデプロイすると `The following required secrets have not been set` で止まります。
+
+```bash
+pnpm exec cf workers secrets update LLM_BASE_URL --worker chatbook --type secret_text --text https://api.deepseek.com
+pnpm exec cf workers secrets update LLM_MODEL --worker chatbook --type secret_text --text deepseek-v4-flash
+pnpm exec cf workers secrets update LLM_WEB_SEARCH_SUPPORTED --worker chatbook --type secret_text --text true
+```
+
+`AUTH_USERNAME` / `AUTH_PASSWORD` がログインに使う ID とパスワード、`AUTH_SESSION_SECRET` は
+セッション Cookie の署名鍵です（ランダムな長い値にしてください）。
 **この 3 つのどれかが空だと API はすべて閉じたまま**になります。設定を忘れたまま公開して
-しまう事故を防ぐためで、初回のデプロイは意図的に閉じた状態で出ます。
+しまう事故を防ぐためで、3 つを空のままデプロイすると閉じた状態で出ます。
 `.dev.vars` はローカル専用で、デプロイには乗りません。
 
 鍵がかかっていることの確認は、公開 URL に対する 401 が唯一の証拠です:
@@ -110,15 +138,19 @@ curl -s -o /dev/null -w "%{http_code}\n" https://<worker 名>.<アカウント>.
 ```
 
 2 回目以降の更新は `pnpm run deploy` だけです（マイグレーションを足したときは、先に
-`pnpm exec vp build` →
-`pnpm exec wrangler d1 migrations apply chatbook-db --remote` を実行してください）。
+`pnpm exec cf d1 migrations apply <D1 の ID>` を実行してください）。
+
+秘密を入れ直すときは `pnpm exec cf workers secrets update <名前> --worker chatbook --type secret_text`
+です（`--text` を省くと値の入力を求めてくる）。`--worker` は `cloudflare.config.ts` の
+Worker 名です。
 
 ## 接続先とモデルを差し替える
 
-**OpenAI 互換の API なら環境変数だけで差し替えられます。**接続先とモデルを設定しなければ
-DeepSeek に向きます。キーは `pnpm exec wrangler secret put LLM_API_KEY`、接続先・モデル・
-Web 検索の可否（`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED`）は秘密ではないので
-`wrangler.jsonc` の `vars` に書きます。
+**OpenAI 互換の API なら secret だけで差し替えられます。**接続先とモデルが空（または既定値）
+なら DeepSeek に向きます。キー（`LLM_API_KEY`）と接続先・モデル・Web 検索の可否
+（`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED`）はどちらも
+`pnpm exec cf workers secrets update` で入れます（`cloudflare.config.ts` が 7 つとも
+secret として宣言しています）。
 
 変数の一覧と既定値、乗り換えの手順、Web 検索を持たないプロバイダの設定、失敗したときの
 切り分けは [`docs/LLM_PROVIDERS.md`](docs/LLM_PROVIDERS.md) にあります。旧バージョンの
@@ -135,22 +167,26 @@ pnpm exec vp dev                 # http://localhost:5173
 
 `.dev.vars` は**必ず用意してください**。`AUTH_*` が無いと API はすべて 401 になり、画面も
 E2E も動きません。`LLM_API_KEY` はダミー値なので、PDF を読む・ハイライトを付けるところまでは
-そのまま動きますが、**AI の回答を生成するには実キーが要ります**。
+そのまま動きますが、**AI の回答を生成するには実キーが要ります**。ログイン済みの Claude Code か
+Codex があれば、キーの代わりにそちらに答えさせることもできます（[`docs/LLM_PROVIDERS.md`](docs/LLM_PROVIDERS.md)
+の「ローカルでは Claude / Codex に答えさせる」）。
 
-**`.dev.vars` の行を消したり並べ替えたりしないでください。**
-コミット済みの生成物 `worker-configuration.d.ts` は、`.dev.vars` にあるキーの一覧**と並び順**、
-および `wrangler.jsonc` の `vars` から生成されます（`pnpm install` の `postinstall` が
-`wrangler types` を回します）。キーを消しても並べ替えても型に差分が出ます
-（値は空でもダミーでも型に影響しません）。
+**`.dev.vars` の行は消さないでください。** `cloudflare.config.ts` が 7 つとも secret として
+宣言しているので、`AUTH_*` が無いとログインできず、`LLM_*` の行が無いと起動時に
+`Missing required secrets` の警告が出ます。値は空でもダミーでも構いません。
 `LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED` が値の空いた行で並べてあるのは
 そのためで、別のプロバイダをローカルで試すときはここに値を入れて `pnpm exec vp dev` で
 確かめられます（上記「接続先とモデルを差し替える」）。
 
+型は `cf workers types` が `cloudflare.config.ts` から `.cloudflare/types/index.d.ts` に
+生成します（`pnpm install` の `postinstall` が回し、`vp dev` / `vp build` も同じファイルを
+作り直します）。`.cloudflare/` は gitignore 済みなので commit しません。
+
 ## テスト
 
 ```bash
-pnpm test              # フロント単体（jsdom）
-pnpm run test:worker   # Worker 単体（@cloudflare/vitest-pool-workers）
+pnpm test              # 単体（jsdom と、ローカルの中継を見る node）
+pnpm run test:worker   # Worker 単体（@cloudflare/vitest-plugin）
 pnpm run test:e2e      # E2E（Playwright。サーバーは自動起動するので vp dev は不要）
 pnpm exec vp check     # フォーマット + lint + 型チェック（--fix で自動修正）
 ```
