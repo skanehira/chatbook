@@ -1,8 +1,8 @@
 # Worker が読む秘密。ローカル用のコピー元。
-# 本番の値はここではなく `wrangler secret put <名前>` で入れる。
+# 本番の値はここではなく `cf workers secrets update <名前>` で入れる。
+# cloudflare.config.ts が宣言した secret だけが Worker に届く。
 
 # 回答を書くモデルの API キー。空でも起動はするが、チャットが 500 で返る。
-# キーの「存在」だけで worker-configuration.d.ts の差分が消えるので、
 # 回答の生成を手で確かめないうちはダミー値でよい。
 LLM_API_KEY=dummy
 
@@ -10,7 +10,7 @@ LLM_API_KEY=dummy
 # deepseek-v4-flash) になるので、DeepSeek を使うなら空でよい。
 # OpenAI 互換の API ならここを埋めるだけで切り替わる (例:
 # https://api.openai.com/v1 と gpt-5.2)。
-# キーを消して書かないでいると worker-configuration.d.ts に差分が出るので、
+# キーの行を消すと起動時に Missing required secrets の警告が出るので、
 # 使わないときも行ごと残して値だけ空にすること。
 LLM_BASE_URL=
 LLM_MODEL=

@@ -10,14 +10,14 @@
   },
   "type": "module",
   "scripts": {
-    "postinstall": "wrangler types && vp fmt worker-configuration.d.ts --write && node scripts/copy-pdfjs-assets.mjs",
+    "postinstall": "cf workers types && node scripts/copy-pdfjs-assets.mjs",
     "pdfjs:assets": "node scripts/copy-pdfjs-assets.mjs",
-    "deploy": "vp build && wrangler deploy",
-    "deploy:dry-run": "vp build && wrangler deploy --dry-run",
-    "cf:preview": "vp build && wrangler dev",
-    "types": "wrangler types",
+    "deploy": "vp build && cf deploy --prebuilt",
+    "deploy:dry-run": "vp build && cf deploy --prebuilt --dry-run",
+    "cf:preview": "vp build && vp preview",
+    "types": "cf workers types",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply chatbook-db --local",
+    "db:migrate:local": "cf d1 migrations apply 95640ec2-d069-40c4-94a5-63fc625e1c8f --local",
     "test": "vp exec vitest run",
     "test:worker": "vp exec vitest run -c vitest.workers.config.ts",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts"
@@ -44,9 +44,8 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.48.0",
-    "@cloudflare/vitest-plugin": "^1.10.2",
-    "@cloudflare/workers-types": "^5.20260711.1",
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@playwright/test": "^1.62.1",
     "@tailwindcss/vite": "^4.3.2",
     "@testing-library/jest-dom": "^6.9.1",
@@ -57,6 +56,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
+    "cf": "^1.4.0",
     "drizzle-kit": "^0.31.10",
     "jsdom": "^29.1.1",
     "lefthook": "^2.1.10",
@@ -66,8 +66,7 @@
     "typescript": "^7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:",
-    "wrangler": "^4.115.0"
+    "vitest": "catalog:"
   },
   "packageManager": "pnpm@11.2.2"
 }

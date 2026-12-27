@@ -23,5 +23,11 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "drizzle.config.ts", "vitest.workers.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "drizzle.config.ts",
+    "vitest.workers.config.ts",
+    "cloudflare.config.ts",
+    ".cloudflare/types/index.d.ts"
+  ]
 }

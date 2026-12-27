@@ -35,9 +35,8 @@ function equalsInConstantTime(a: string, b: string): boolean {
 /**
  * Whether the server has been told what the password is.
  *
- * Deployed without its secrets, this app would otherwise let everyone in. It
- * refuses everyone instead — the first deploy goes out closed on purpose, and
- * the secrets are set against the Worker that is already there.
+ * Deployed with an empty `AUTH_*` value, this app would otherwise let everyone
+ * in. It refuses everyone instead.
  */
 function credentialsConfigured(env: Env["Bindings"]): boolean {
   return Boolean(env.AUTH_USERNAME && env.AUTH_PASSWORD && env.AUTH_SESSION_SECRET);

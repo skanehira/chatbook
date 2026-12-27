@@ -85,10 +85,6 @@ interface LlmEnv {
 /**
  * The provider a deploy is pointed at, with DeepSeek where it says nothing.
  *
- * The defaults are here rather than in `wrangler.jsonc` so that a deploy which
- * predates these settings — every one that only ever had an API key — keeps
- * reaching the same provider without anyone adding vars to bring it back.
- *
  * `webSearchSupported` is a claim about the provider, not a reader's choice:
  * the web-search path posts to a Responses API with a `web_search` tool, which
  * an OpenAI-compatible endpoint need not have. Opting out is spelled out

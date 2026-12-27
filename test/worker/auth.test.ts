@@ -154,7 +154,7 @@ describe("GET /api/auth/session", () => {
 });
 
 describe("a deploy that has not been told its secrets yet", () => {
-  /** The bindings a Worker has on the very first deploy, before `secret put`. */
+  /** The bindings a Worker has when the `AUTH_*` secrets are empty. */
   const noCredentials = { DB: env.DB, PDF_BUCKET: env.PDF_BUCKET, LLM_API_KEY: "test-key" };
 
   it("refuses to let anyone in rather than letting everyone in", async () => {

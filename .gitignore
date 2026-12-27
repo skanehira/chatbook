@@ -1,5 +1,6 @@
 node_modules
 dist
+# 旧 wrangler のローカル状態。もう使わないが、手元に残っていても commit しないようにする
 .wrangler
 .dev.vars
 .env.local
@@ -12,8 +13,8 @@ terraform/**/terraform.tfstate
 terraform/**/terraform.tfstate.backup
 terraform/envs/prod/backend.hcl
 data/
-.wrangler/state/
 public/pdfjs
 test-results
 playwright-report
 e2e/fixtures/.cache
+.cloudflare/

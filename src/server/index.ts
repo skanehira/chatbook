@@ -10,7 +10,7 @@ type Env = {
     DB: D1Database;
     PDF_BUCKET: R2Bucket;
     LLM_API_KEY: string;
-    // Optional: a deploy that names no provider gets DeepSeek (`resolveLlmConfig`).
+    // Optional: an empty value falls back to DeepSeek (`resolveLlmConfig`).
     LLM_BASE_URL?: string;
     LLM_MODEL?: string;
     LLM_WEB_SEARCH_SUPPORTED?: string;
@@ -29,7 +29,7 @@ type Env = {
  * `UNKNOWN`, so a D1 outage reached the reader as "something went wrong" with
  * nothing behind it. These two put every reply back inside the envelope.
  *
- * Only `/api/*` reaches the Worker (`run_worker_first` in wrangler.jsonc), so
+ * Only `/api/*` reaches the Worker (`runWorkerFirst` in cloudflare.config.ts), so
  * `notFound` here cannot answer for a deep link into the SPA.
  */
 const app = new Hono<Env>()
