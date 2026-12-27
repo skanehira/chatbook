@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 React 19 (SPA) + Hono (Worker) + D1 + R2 を単一の Cloudflare Workers プロジェクトにまとめ、
 `@cloudflare/vite-plugin` で SPA と Worker を同一の `vp dev` で動かす。
 
-**公開先は `https://<worker 名>.<アカウント>.workers.dev`**（`wrangler.jsonc` の `name` と
+**公開先は `https://<worker 名>.<アカウント>.workers.dev`**（`cloudflare.config.ts` の `name` と
 Cloudflare アカウントのサブドメインで決まる）で、API はログインの内側にある
 （下記「ログインとセッション」）。ローカルだけで動かしていた頃の前提（ログイン不要）は
 もう成り立たない。
@@ -20,11 +20,11 @@ vp dev                    # SPA + Worker を同時起動 (http://localhost:5173)
 pnpm run db:migrate:local # D1 マイグレーション適用（初回 / migrations 追加時のみ、自動適用はしない）
 
 pnpm test                 # フロント単体 (jsdom)
-pnpm run test:worker      # Worker 単体 (@cloudflare/vitest-pool-workers)
+pnpm run test:worker      # Worker 単体 (@cloudflare/vitest-plugin)
 pnpm run test:e2e         # E2E (Playwright)。サーバーは自動起動するので vp dev は不要
 
 vp check                  # フォーマット + lint + 型チェック（--fix で自動修正）
-vp exec wrangler types    # wrangler.jsonc の bindings/main 変更後に Env 型を再生成
+vp exec cf workers types  # cloudflare.config.ts の bindings/entrypoint 変更後に Env 型を再生成
 ```
 
 単体テストを1ファイルだけ走らせる: `vp exec vitest run src/front/lib/sseParser.test.ts`
@@ -37,9 +37,8 @@ E2E を1件だけ走らせる: `pnpm run test:e2e -g "テスト名の一部"`（
 ### worktree を作ったら最初に `.dev.vars` を用意する
 
 `.dev.vars` は gitignore 済み（`.gitignore:4`）で **worktree には複製されない**。無いまま
-`vp dev`（`pnpm run test:e2e` の自動起動を含む）を動かすと、`@cloudflare/vite-plugin` が
-commit 済みの `worker-configuration.d.ts` を再生成し、`LLM_*` の宣言が消えた差分が
-毎回出る。worktree を切ったら実装を始める前に用意する:
+`vp dev`（`pnpm run test:e2e` の自動起動を含む）を動かすと、`AUTH_*` が届かず API が 401 に
+なる。worktree を切ったら実装を始める前に用意する:
 
 ```bash
 cp .dev.vars.example .dev.vars
@@ -48,10 +47,13 @@ cp .dev.vars.example .dev.vars
 `.dev.vars.example` が実際に読む鍵をそのまま並べてあるので、コピーすればそのまま動く
 （`LLM_API_KEY` はダミー、ログインは `demo` / `demo`）。
 
-型の差分は値ではなく鍵の**存在と並び順**で決まるので、ダミー値でも空値でも消える——
-`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED` を値の空いた行で並べてあるのは
-そのためで、**使わないときも行を消さず、並べ替えもしないこと**（どちらも型が変わる。
-commit 済みの `worker-configuration.d.ts` は `.dev.vars.example` の並びで生成してある）。
+**`cloudflare.config.ts` は 7 つの秘密をすべて `bindings.secret()` で宣言している**ので、
+`.dev.vars` のキーを消すと起動時に `Missing required secrets` の警告が出る
+（`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED` も含む）。**使わないときも
+行は残して値だけ空にしておくこと**。値が空の `LLM_*` は既定値（DeepSeek）に落ちる。
+型は `cloudflare.config.ts` から生成されるので `.dev.vars` のキーでは変わらない
+（`.cloudflare/types/index.d.ts`。gitignore 済みで、`pnpm install` の `postinstall` が
+`cf workers types` を回し、`vp dev` / `vp build` も同じファイルを作り直す）。
 現在の E2E は LLM へ
 問い合わせないので、実キーが要るのは手で回答の生成を確かめるときだけ。そのときはメインクローンの
 `.dev.vars` からコピーする。**チャット送信を E2E に足すなら実キーが要る**——ダミー値では認証が
@@ -134,8 +136,8 @@ atom に常駐させているわけではない。
 
 **秘密が設定されていなければ全部閉じる**。`AUTH_USERNAME` / `AUTH_PASSWORD` /
 `AUTH_SESSION_SECRET` のどれかが空だと、ログインは 500 (`CONFIG_ERROR`)、保護対象は 401 の
-まま。設定を忘れたまま公開してしまう事故を防ぐためで、**初回のデプロイは意図的に閉じた状態で
-出す**（下記「デプロイ」）。
+まま。設定を忘れたまま公開してしまう事故を防ぐためで、**3 つの secret を空のまま
+デプロイすると閉じた状態で出る**（下記「デプロイ」）。
 
 画面側は `/login` へ飛ばさず、`RequireSession` がその場でパスワードを聞く。読者の居場所は
 アドレスに載っている（`?page=` / `?selection=`）ので、別ルートへ送ると
@@ -150,30 +152,36 @@ atom に常駐させているわけではない。
 ### デプロイ
 
 ```bash
-pnpm run deploy   # vp build してから wrangler deploy
+pnpm run deploy   # vp build してから cf deploy --prebuilt
 ```
 
-`wrangler.jsonc` の `database_id` には作者の環境の D1（`chatbook-db`。R2 は
-`chatbook-pdfs`）の実 ID が入っている。**fork したら README の「デプロイ」の手順で
-自分の値に置き換える**（D1 の ID はアカウントの API トークンが無ければ使えないので
-秘密ではないが、そのままでは他人のデータベースを指す）。
+`cloudflare.config.ts` の `bindings.d1({ id })`（と `package.json` の `db:migrate:local`、
+`e2e/playwright.config.ts` の `webServer.command`）には作者の環境の D1
+（`chatbook-db`。R2 は `chatbook-pdfs`）の実 ID が入っている。**fork したら README の
+「デプロイ」の手順で自分の値に置き換える**（D1 の ID はアカウントの API トークンが無ければ
+使えないので秘密ではないが、そのままでは他人のデータベースを指す）。
 **マイグレーションを足したらリモートにも当てる。順番は
 デプロイより先**——列を足したマイグレーションが当たっていない D1 に新しいコードを載せると、
 本を開く経路ごと 500 になる（理由は下記「読んでいた場所は本と一緒に運ぶ」）:
 
 ```bash
-vp build   # dist/chatbook/wrangler.json を作り直す。これを飛ばすと古い設定が読まれる
-vp exec wrangler d1 migrations apply chatbook-db --remote
+vp exec cf d1 migrations apply 95640ec2-d069-40c4-94a5-63fc625e1c8f
 ```
 
-秘密は 4 つ、`wrangler secret put <名前>` で入れる（`.dev.vars` はローカル専用でデプロイには
-乗らない）: `LLM_API_KEY` / `AUTH_USERNAME` / `AUTH_PASSWORD` / `AUTH_SESSION_SECRET`。
-接続先とモデル（`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED`）は秘密ではないので、
-**DeepSeek 以外に向けるときだけ** `wrangler.jsonc` の `vars` に書く（省略すれば DeepSeek。
-下記「LLM の呼び分け」）。**キーを `vars` に書かないこと**——あのファイルは git に入る。
+`cf d1 migrations apply` は D1 の ID を位置引数で受け取り、`./migrations` を読むので build は要らない。
+
+Worker が読む秘密は 7 つ、`cf workers secrets update <名前> --worker chatbook --type secret_text`
+で入れる（`.dev.vars` はローカル専用でデプロイには乗らない）: `LLM_API_KEY` /
+`LLM_BASE_URL` / `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED` / `AUTH_USERNAME` / `AUTH_PASSWORD` /
+`AUTH_SESSION_SECRET`。`cloudflare.config.ts` が 7 つとも `bindings.secret()` で宣言するので、
+**値はすべて secret として入れる**（git には名前しか入らない）。接続先とモデルの 3 つは
+**DeepSeek 以外に向けるときだけ差し替える**（既定値のままなら `https://api.deepseek.com` /
+`deepseek-v4-flash` / `true` を入れる。下記「LLM の呼び分け」）。
 `DEEPSEEK_API_KEY` から移ってきたデプロイは、同じ鍵を `LLM_API_KEY` として入れ直す必要がある。
-**Worker がまだ無い状態の `secret put` は対話プロンプトを出す**ので、順番は
-「デプロイ → secret put」。`secret put` は既存 Worker に新しいバージョンを自動で配るので、
+**`secrets.required` があるため、デプロイには 7 つの secret が Worker に必要**——既存 Worker に
+足りない secret があるとデプロイが失敗する。**Worker がまだ無い初回**は secret を事前に
+入れられないので、`cf deploy --prebuilt --secrets-file <file>` で同時に渡す（README の「デプロイ」）。
+`cf workers secrets update` は既存 Worker に新しいバージョンを自動で配るので、
 入れ終わったあとの再デプロイは要らない。
 
 鍵がかかっていることの確認は、公開 URL に対する 401 が唯一の証拠:
@@ -225,7 +233,7 @@ pdf.js は workerd 上で動かない（native canvas を要求して落ちる�
   `useOpenPdfBook` が成功時に読者の選んだ `File` を 1 枠だけ置き、`usePdfDocument` が
   `/file` を叩く前にそれを見る。**上げたばかりの本を下ろし直さないため**——22MB の本を
   スマホから足すと、上りに 76 秒かけた直後に同じ 22MB を 49 秒かけて落としていた
-  （本番の `wrangler tail` で実測。サーバ側の処理は 1.3 秒しかかかっていない）。
+  （本番の `cf observability tail` で実測。サーバ側の処理は 1.3 秒しかかかっていない）。
   **バイト列ではなく `File` を持つ**のは、pdf.js が渡されたバッファを detach するのと、
   `StrictMode` が読み込みを 2 回走らせるため（`File` は何度でも読み直せる）。
   **枠は 1 つで、手放すのはドキュメントを組み立て終えたとき**——途中で中断した読み込みに
@@ -298,7 +306,7 @@ union + `satisfies` で固定する。
   `ERROR_CODES` に載っており、`index.ts` が `satisfies ErrorCode` で固定して唯一発行する）。
   Hono の既定は `text/plain` の "Internal Server Error" を返し、これは封筒ではないので
   `fetcher` からは `UNKNOWN` にしか見えない。`/api/*` だけが Worker に来る
-  （`wrangler.jsonc` の `run_worker_first`）ので、`notFound` が SPA の直リンクを奪うことはない
+  （`cloudflare.config.ts` の `runWorkerFirst`）ので、`notFound` が SPA の直リンクを奪うことはない
 - **フロントの読み取り（SWR）は throw ベースの `fetcher` のまま**。SWR の `error` state が
   その境界の Result そのもので、`Err` に変換して戻すのは往復の無駄
 - **失敗を画面に出す mutation とイベントハンドラ起点の 1 回きりの取得は `resultFetcher`**
@@ -665,10 +673,11 @@ HTML はそこを通せない。
 あちらは文字列連結なので `//responses` になる。
 
 **接続先・モデル・Web 検索の可否は env で決まり、解決するのは `resolveLlmConfig` 1 箇所**
-（既定値もそこが持つ。**値の正はここで、docs の表は写し**）。`wrangler.jsonc` の `vars` は
-既定では空で、**別のプロバイダに向けるときだけ書く**——**キーしか設定していないデプロイは
-DeepSeek に向く**。`vars` を足すと `worker-configuration.d.ts` が変わるので、
-`vp exec wrangler types` で再生成して commit する。
+（既定値もそこが持つ。**値の正はここで、docs の表は写し**）。値は 4 つとも secret として
+`cf workers secrets update` で入れる（`cloudflare.config.ts` が名前を宣言する）。**別の
+プロバイダに向けるときだけ 3 つを差し替える**——**既定値のままのデプロイは DeepSeek に向く**。
+型は `cloudflare.config.ts` から生成されるので secret の値では変わらない
+（`.cloudflare/types/index.d.ts` は gitignore 済み）。
 
 | 変数                       | 空 / 未設定のとき                                          |
 | -------------------------- | ---------------------------------------------------------- |
@@ -1511,7 +1520,7 @@ is opened from the shelf」「an old link naming the panels no longer has a say 
 `saveReadingState` が落ちるのは、その列を実際に送ったときだけ——開閉と `bookChat` は省略なら
 `set` にも現れない。チャットは `outline` 列を select するので `0004` 未適用では 500）。
 ローカルは `pnpm run db:migrate:local`、リモートは
-`vp build` → `wrangler d1 migrations apply chatbook-db --remote` → `pnpm run deploy` の順。
+`vp exec cf d1 migrations apply 95640ec2-d069-40c4-94a5-63fc625e1c8f` → `pnpm run deploy` の順。
 **列の追加は旧コードに無害なので、先に当てるのが常に安全——ただし `0005_book_chat.sql` だけは
 違う。** あれは `chat_messages` の作り直しで `pdf_id NOT NULL` を足すので、**旧コードは書けなく
 なる**（旧 Worker は `pdf_id` を渡さない）。窓は「migration を当てた瞬間」から「新しいコードが
@@ -1668,7 +1677,7 @@ Claude Code はエージェント用の worktree を `.claude/worktrees/` に作
   ——`pinchIn` / `pinchOut` がそれで、倍率が見開きの入力になった今はページの枚数まで動かす
   （上記「幅が余ったら 2 ページ並べる」）。指のピンチが見開きを出せることを見るテストは無い
 - **サーバーは Playwright が自動起動する**（`e2e/playwright.config.ts` の `webServer`）。
-  下記の E2E 専用ストアを `rm -rf` してから、`wrangler d1 migrations apply`（`--persist-to` で
+  下記の E2E 専用ストアを `rm -rf` してから、`cf d1 migrations apply`（`--persist-to` で
   そのストアを指す）と `vp dev --port <port> --strictPort` を順に実行するので、
   マイグレーション未適用の worktree でもそのまま走る。ここだけ `pnpm run db:migrate:local` を
   使わないのは、永続先を下記の E2E 専用ディレクトリへ向けるため。`reuseExistingServer: false`
@@ -1677,14 +1686,14 @@ Claude Code はエージェント用の worktree を `.claude/worktrees/` に作
   5173 固定だと別クローンの `vp dev` に誤接続したまま「成功」しうるため。`--strictPort` により
   導出ポートが埋まっていれば黙って別ポートへ逃げず即座に失敗する
 - **E2E は dev サーバーとは別の D1 / R2 を使う**。Playwright が
-  `E2E_PERSIST_PATH=.wrangler/e2e-state` を渡し、`vite.config.ts` がそれを
-  `cloudflare({ persistState: { path } })` に載せる（未設定なら既定の `.wrangler/state`）。
+  `E2E_PERSIST_PATH=.cloudflare/e2e-state` を渡し、`vite.config.ts` がそれを
+  `cloudflare({ persistState: { path } })` に載せる（未設定なら既定の `.cloudflare/state`）。
   **分けている理由は、テストがアップロードした本が読書中の本棚に現れないようにするため**。
-  wrangler の `--persist-to` も plugin の `persistState` も渡したパスの下に `v3` を作るので、
+  cf の `--persist-to` も plugin の `persistState` も渡したパスの下に `v3` を作るので、
   マイグレーションと Worker が同じストアを指せる
 - **E2E のストアは実行のたびに作り直す**ので、前回の残骸に依存したテストは書けない。
   裏返すと、落ちた run のストアは次の run の冒頭までは残っている。中身を見たいときは
-  `E2E_PERSIST_PATH=.wrangler/e2e-state vp dev` で同じストアを本棚から開く
+  `E2E_PERSIST_PATH=.cloudflare/e2e-state vp dev` で同じストアを本棚から開く
 - **同一 run 内のハイライトと読書位置は残る**。ハイライトはテキストレイヤーの上に乗るため、
   先行テストの残骸があると後続の選択テストを壊す。読書位置はサーバに残るので、先行テストが
   進めたページや畳んだパネルのまま次のテストが開いてしまう（3 spec は同じ fixture ＝同じ
@@ -1748,7 +1757,10 @@ Claude Code はエージェント用の worktree を `.claude/worktrees/` に作
   （`keybindings.ts` / `sseParser.ts` / `isSubmitKey.ts` がその例）
 - 日本語入力を壊さないこと。Enter の送信判定は `isSubmitKey` を使い、IME 変換中
   (`isComposing` / `keyCode === 229`) は送信しない
-- `worker-configuration.d.ts` は commit 済みの生成物。bindings か `main` を変えたときだけ
-  `vp exec wrangler types` で再生成して commit する
-- `wrangler.jsonc` の `assets.directory` は必ず `./dist/client`。トップレベル `./dist/` にすると
-  Worker のビルド成果物（`.dev.vars` を含む）まで静的配信されてしまう
+- `.cloudflare/types/index.d.ts` は `cf workers types` が `cloudflare.config.ts` から作る
+  生成物（`postinstall` と `vp dev` / `vp build` が回す）。`.cloudflare/` は gitignore 済みなので
+  commit しない。`cloudflare.config.ts` の bindings か `entrypoint` を変えたら `pnpm run types`
+  （か `pnpm install`）で作り直す
+- ビルド出力は `.cloudflare/output/v1/`（配信ファイルの `assets/` と Worker の `bundle/` が
+  別ディレクトリで、ドットファイルは含まれない）。`cf deploy --prebuilt` はこの出力を読む。
+  `assets.directory` は書かない——Vite のビルド出力を plugin が渡す

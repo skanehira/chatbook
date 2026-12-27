@@ -17,19 +17,20 @@
 - **利用者は 1 人。** ログインした人が全データの持ち主で、D1 に所有者の列はありません。
   複数人で共有すると、全員が互いの本・ハイライト・チャット履歴を読めます
 - **認証は ID とパスワード 1 組だけ。** `AUTH_USERNAME` / `AUTH_PASSWORD` を
-  `wrangler secret put` で設定します。**総当たりに対する制限はありません**ので、
+  `cf workers secrets update` で設定します。**総当たりに対する制限はありません**ので、
   長いパスワードを使ってください
 - **セッションは HMAC で署名した Cookie 1 本**（30 日、`Secure` 付き）。サーバに記録を
   持たないため個別に失効させられません。端末を失くしたときの取り消し手段は
   `AUTH_SESSION_SECRET` の入れ替えだけで、入れ替えると全端末がログアウトします
 - **秘密が設定されていなければ API は全部 401 で閉じます。** 設定を忘れたまま公開して
-  しまう事故を防ぐためで、初回のデプロイは意図的に閉じた状態で出ます
+  しまう事故を防ぐためで、3 つを空のままデプロイすると閉じた状態で出ます
 - **選択した本文は設定した LLM の API へ送られます**（送り先は `LLM_BASE_URL`。既定は
   DeepSeek。設定方法は README の「接続先とモデルを差し替える」）。本の全文をコンテキストに
   載せるため、読ませたくない文書は開かないでください
-- **`wrangler.jsonc` はリポジトリに入ります。** 接続先とモデル（`LLM_BASE_URL` /
-  `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED`）は秘密ではないので `vars` に書けますが、
-  **API キーは必ず `wrangler secret put` で入れてください**
+- **`cloudflare.config.ts` はリポジトリに入ります。** 接続先とモデル（`LLM_BASE_URL` /
+  `LLM_MODEL` / `LLM_WEB_SEARCH_SUPPORTED`）も secret として `cloudflare.config.ts` に
+  名前だけを宣言し、**値は必ず `cf workers secrets update` で入れてください**。
+  **API キーを `cloudflare.config.ts` や git に入れないでください**
 
 ## サポート対象
 
